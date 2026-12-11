@@ -1,0 +1,162 @@
+version: "3.9"
+
+# DroidGrid Multi-Tenant Cloud Android Phone SaaS — Local Development Stack
+# Host prerequisites (Ubuntu 22.04+):
+#   sudo apt install linux-modules-extra-$(uname -r)
+#   sudo modprobe binder_linux devices="binder,hwbinder,vndbinder"
+#   sudo modprobe ashmem_linux
+
+networks:
+  control_plane:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
+  android_isolated:
+    driver: bridge
+    internal: false
+    driver_opts:
+      com.docker.network.bridge.enable_icc: "false" # Prevent container-to-container lateral scanning
+    ipam:
+      config:
+        - subnet: 172.29.0.0/16
+
+volumes:
+  pg_data:
+  redroid_zfs_pool:
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${SQL_USER:-droidgrid}
+      POSTGRES_PASSWORD: ${SQL_PASSWORD:-changeme}
+      POSTGRES_DB: ${SQL_DB_NAME:-droidgrid_dev}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    networks:
+      - control_plane
+
+  # Reference Redroid Android 14 instance with isolated bridge & proxy injection
+  redroid-sample:
+    build:
+      context: ./infra/docker-redroid
+      dockerfile: Dockerfile
+    container_name: droidgrid-android-01
+    restart: unless-stopped
+    # Drop unnecessary Linux capabilities while preserving Android binder/init requirements
+    cap_drop:
+      - ALL
+    cap_add:
+      - SYS_ADMIN
+      - NET_ADMIN
+      - MKNOD
+      - SETUID
+      - SETGID
+      - CHOWN
+      - DAC_OVERRIDE
+    security_opt:
+      - seccomp=unconfined
+    devices:
+      - /dev/binder:/dev/binder
+      - /dev/hwbinder:/dev/hwbinder
+      - /dev/vndbinder:/dev/vndbinder
+    environment:
+      ANDROID_WIDTH: "1080"
+      ANDROID_HEIGHT: "2400"
+      ANDROID_DPI: "420"
+      DEVICE_IMEI: "358240051111110"
+      DEVICE_ANDROID_ID: "a91f40bc8812d9e4"
+      PROXY_SOCKS5_URL: "${SAMPLE_SOCKS5_PROXY:-}"
+    volumes:
+      - redroid_zfs_pool:/data
+    ports:
+      - "127.0.0.1:5555:5555"
+    networks:
+      - android_isolated
+
+  # Live Frame Ring-Buffer, pHash Diff Engine, Set-of-Mark Annotator & WebSocket/WebRTC Bridge
+  vision-streamer:
+    build:
+      context: ./apps/vision-streamer
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      ADB_DEVICES: "droidgrid-android-01:5555"
+      RING_BUFFER_SIZE: "60"
+      TARGET_CAPTURE_FPS: "24"
+      IDLE_THROTTLE_FPS: "0.5"
+      BURST_MAX_FPS: "10"
+      DIFF_THRESHOLD_PCT: "2.0"
+      MAX_VLM_EDGE_PX: "720"
+    ports:
+      - "8085:8085"
+    networks:
+      - control_plane
+      - android_isolated
+    depends_on:
+      - redroid-sample
+
+  # Container Lifecycle Orchestrator & ZFS Snapshot Manager
+  orchestrator:
+    image: node:22-alpine
+    working_dir: /app/apps/orchestrator
+    command: ["npx", "tsx", "src/provisioner.ts"]
+    environment:
+      SQL_HOST: postgres
+      SQL_USER: ${SQL_USER:-droidgrid}
+      SQL_PASSWORD: ${SQL_PASSWORD:-changeme}
+      SQL_DB_NAME: ${SQL_DB_NAME:-droidgrid_dev}
+      ZFS_POOL_ROOT: "/tank/droidgrid"
+    volumes:
+      - .:/app
+      - /var/run/docker.sock:/var/run/docker.sock
+    ports:
+      - "4010:4010"
+    networks:
+      - control_plane
+    depends_on:
+      - postgres
+
+  # Compliant MCP Server (Streamable HTTP / SSE + WebSocket Bridge)
+  mcp-server:
+    image: node:22-alpine
+    working_dir: /app/apps/mcp-server
+    command: ["npx", "tsx", "src/index.ts"]
+    environment:
+      PORT: "4020"
+      VISION_STREAMER_URL: "http://vision-streamer:8085"
+      ORCHESTRATOR_URL: "http://orchestrator:4010"
+    volumes:
+      - .:/app
+    ports:
+      - "4020:4020"
+    networks:
+      - control_plane
+    depends_on:
+      - vision-streamer
+      - orchestrator
+
+  # Web Control Plane & Live Agent Vision Console
+  web:
+    image: node:22-alpine
+    working_dir: /app
+    command: ["npm", "run", "dev"]
+    ports:
+      - "3000:3000"
+    environment:
+      SQL_HOST: postgres
+      SQL_USER: ${SQL_USER:-droidgrid}
+      SQL_PASSWORD: ${SQL_PASSWORD:-changeme}
+      SQL_DB_NAME: ${SQL_DB_NAME:-droidgrid_dev}
+      VISION_STREAMER_URL: "http://vision-streamer:8085"
+    volumes:
+      - .:/app
+    networks:
+      - control_plane
+    depends_on:
+      - postgres
+      - mcp-server

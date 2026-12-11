@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <script>
+      (function () {
+        function isExt(r, f) {
+          if (f && /^(chrome|moz|safari-web)-extension:\/\//i.test(f)) return true;
+          var s = r && typeof r === 'object' && typeof r.stack === 'string' ? r.stack : '';
+          var m = r && typeof r === 'object' && typeof r.message === 'string' ? r.message : (typeof r === 'string' ? r : '');
+          return s.indexOf('chrome-extension://') !== -1 || s.indexOf('moz-extension://') !== -1 || /Failed to connect to MetaMask/i.test(m);
+        }
+        window.addEventListener('unhandledrejection', function (e) {
+          if (isExt(e.reason)) { e.preventDefault(); e.stopImmediatePropagation(); }
+        }, true);
+        window.addEventListener('error', function (e) {
+          if (isExt(e.error || e.message, e.filename)) { e.preventDefault(); e.stopImmediatePropagation(); }
+        }, true);
+      })();
+    </script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DroidGrid — Cloud Android Fleet & MCP Vision Platform</title>
+    <meta
+      name="description"
+      content="Multi-tenant Cloud Android Phone SaaS platform with live WebRTC display streaming, Set-of-Mark AI vision overlays, and Model Context Protocol (MCP) device automation."
+    />
+    <meta property="og:title" content="DroidGrid — Cloud Android Fleet & MCP Vision Platform" />
+    <meta
+      property="og:description"
+      content="Multi-tenant Cloud Android Phone SaaS platform with live WebRTC display streaming, Set-of-Mark AI vision overlays, and Model Context Protocol (MCP) device automation."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&family=Public+Sans:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body class="bg-slate-50 text-slate-900 antialiased selection:bg-blue-600/15 selection:text-blue-900">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

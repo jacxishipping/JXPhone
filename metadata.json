@@ -1,0 +1,6 @@
+{
+  "name": "DroidGrid",
+  "description": "Multi-tenant Cloud Android Phone SaaS platform with live WebRTC display streaming, Set-of-Mark AI vision overlays, and Model Context Protocol (MCP) device automation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
